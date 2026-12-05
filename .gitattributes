@@ -1,0 +1,2 @@
+mikuOS/.thistle.base/opt/kittyterm/node/bin/node filter=lfs diff=lfs merge=lfs -text
+mikuOS/.thistle.base/tmp/node.39 filter=lfs diff=lfs merge=lfs -text

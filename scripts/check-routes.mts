@@ -1,7 +1,8 @@
 import { access, readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
-const root = resolve(".");
+const deployment = process.argv.includes("--deployment") || process.env.CF_PAGES === "1";
+const root = resolve(deployment ? "site" : ".");
 const origin = "https://kittycrow.dev";
 const pages = [
     "index", "about", "blog", "chat", "crtTest",
@@ -40,7 +41,15 @@ for (const page of pages) {
 
 for (const asset of requiredAssets) await requirePath(asset);
 
-if (await exists("site")) failures.push("The obsolete site/ output directory still exists");
+if (!deployment && await exists("site")) failures.push("Unexpected site/ output in local build");
+if (deployment && await exists("mikuOS")) failures.push("Raw mikuOS filesystem must not be published to Pages");
+if (deployment) {
+    const config = JSON.parse(await readFile(resolve(root, "dist/mikuos/website-config.json"), "utf8")) as { rootBase: string };
+    const name = config.rootBase.split("/").filter(Boolean).at(-1);
+    if (await exists("dist/mikuos/root") || (name && await exists("dist/mikuos/" + name))) {
+        failures.push("Native guest filesystem must not be deployed to Pages");
+    }
+}
 
 const localReferences = new Set<string>();
 for (const page of pages) {
@@ -97,6 +106,6 @@ if (failures.length > 0) {
     for (const failure of failures) console.error("[routes] " + failure);
     process.exitCode = 1;
 } else {
-    console.log(`[routes] ${pages.length} generated root HTML pages found, with no site/ output.`);
+    console.log(`[routes] ${pages.length} generated HTML pages found in ${deployment ? "site/" : "repository root"}.`);
     console.log(`[routes] ${localReferences.size} same-origin HTML references resolve to files or .html clean-route targets.`);
 }

@@ -4,23 +4,108 @@ on:
   push:
     branches:
       - main
-      - "refactor/**"
   pull_request:
     branches: [main, "feat/buildtime-static-shells"]
   workflow_dispatch:
 
 permissions:
   contents: read
+  checks: read
 
 jobs:
-  validate:
+  source-check:
+    name: Source / ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - typecheck
+          - check:nekofetch
+          - check:nesting
+          - check:architecture
+          - check:entries
+          - check:terminal-clipboard
+          - check:mikuos-root
+          - check:mikuos-account
+          - check:mikuos-first-boot
+          - check:mikuos-guest-startup
+          - check:mikuos-boot-output
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: candidate
+          sparse-checkout: |
+            src
+            scripts
+            templates
+            test
+            config
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - run: npm ci
+        working-directory: candidate
+      - name: Run source check
+        env:
+          CHECK: ${{ matrix.check }}
+        run: npm run "$CHECK"
+        working-directory: candidate
+
+  r2-diagnostics:
+    name: R2 / Error diagnostics
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: candidate
+          sparse-checkout: |
+            scripts
+            test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - run: npm ci
+        working-directory: candidate
+      - run: npm exec -- tsx --test test/r2-response.test.mts
+        working-directory: candidate
+
+  r2-upload:
+    name: R2 / Signed upload contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: candidate
+          sparse-checkout: |
+            scripts
+            test
+      - name: Set up R2 SDK test Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Test signed R2 upload contract
+        run: |
+          python -m pip install -r scripts/r2-requirements.txt
+          python test/r2_upload_test.py
+        working-directory: candidate
+
+
+  build-runtime:
+    name: Build / Runtime and Pages staging
     runs-on: ubuntu-latest
     steps:
       - name: Checkout candidate
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          submodules: true
+          submodules: recursive
+          lfs: true
           path: candidate
 
       - uses: actions/setup-node@v4
@@ -33,8 +118,31 @@ jobs:
         run: npm ci
         working-directory: candidate
 
-      - name: Validate candidate
-        run: npm run validate
+      - name: Build once
+        id: build
+        run: npm run build
+        working-directory: candidate
+      - name: Verify mikuOS runtime
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run check:mikuos
+        working-directory: candidate
+      - name: Verify terminal bundle
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run check:terminal-mikuos
+        working-directory: candidate
+      - name: Verify static shells
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run check:static-shells
+        working-directory: candidate
+      - name: Verify local routes
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run check:routes
+        working-directory: candidate
+      - name: Validate Pages asset staging
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          npm run build:deployment -- --stage-only
+          npm run check:routes -- --deployment
         working-directory: candidate
 
       - name: Upload esbuild architecture report
@@ -47,3 +155,40 @@ jobs:
             candidate/.build/esbuild-analysis.txt
             candidate/src
           if-no-files-found: error
+
+  validate:
+    # Preserve the existing aggregate check name for branch protection.
+    needs: [source-check, r2-diagnostics, r2-upload, build-runtime]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every validation job to succeed
+        env:
+          SOURCE: ${{ needs.source-check.result }}
+          DIAGNOSTICS: ${{ needs.r2-diagnostics.result }}
+          UPLOAD: ${{ needs.r2-upload.result }}
+          BUILD: ${{ needs.build-runtime.result }}
+        run: |
+          printf 'Source=%s R2-diagnostics=%s R2-upload=%s Build=%s\n' "$SOURCE" "$DIAGNOSTICS" "$UPLOAD" "$BUILD"
+          test "$SOURCE" = success &&
+          test "$DIAGNOSTICS" = success &&
+          test "$UPLOAD" = success &&
+          test "$BUILD" = success
+
+  production-browser:
+    if: github.ref == 'refs/heads/main'
+    # Playwright 1.56.1 supports Ubuntu 24.04, not 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install isolated browser test dependency
+        run: npm install --no-save --package-lock=false playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Verify actual Production Pages boot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node test/mikuos-production.mts
