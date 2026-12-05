@@ -28,10 +28,12 @@ export abstract class ReaderToggleStructure extends ReaderToggleSheets {
 		const body = frame.querySelector<HTMLElement>(":scope > .window-body");
 
 		if (header) {
+			this.rememberStyle(header);
 			header.dataset.readerModeHidden = "true";
 			header.style.setProperty("display", "none", "important");
 		}
 
+		this.rememberStyle(frame);
 		frame.dataset.readerModeUnframed = "true";
 		frame.style.setProperty("display", "contents", "important");
 		frame.style.setProperty("background", "transparent", "important");
@@ -55,6 +57,7 @@ export abstract class ReaderToggleStructure extends ReaderToggleSheets {
 		frame.style.setProperty("z-index", "auto", "important");
 
 		if (body) {
+			this.rememberStyle(body);
 			body.dataset.readerModeUnframed = "true";
 			body.style.setProperty("display", "contents", "important");
 			body.style.setProperty("padding", "0", "important");

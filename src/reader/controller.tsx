@@ -1,15 +1,15 @@
-import * as helpers from "../helpers.ts";
-import { restoreLastRead, makeStoryKey, watchBookmarks } from "./bookmarks.tsx";
+import { restoreLastRead, makeStoryKey, watchBookmarks, stopWatchingBookmarks } from "./bookmarks.tsx";
 import { getRCookie, initPNumCookie } from "./paragraphNumbers.ts";
-import { syncControlDock, syncTopScrollMode, detachReaderControls } from "./controlDock.ts";
+import { syncControlDock, syncTopScrollMode, detachReaderControls, disconnectExisting } from "./controlDock.ts";
 import { activateImageNavigation } from "./imageNavigation.tsx";
-import { initLanguageTipObserver } from "./helpModals.tsx";
+import { initLanguageTipObserver, disposeReaderHelp } from "./helpModals.tsx";
 import { getStoryBase, discoverChs } from "./storyData.ts";
 import { bindNavEvents, injectNav, refreshTatFont } from "./navigation.tsx";
 import { populatePicker } from "./storyPicker.ts";
 import { loadCh, media } from "./chapterRender.tsx";
 import { restoreBookmark } from "./bookmarks.tsx";
-import "./readerState.ts";
+import { initialiseReaderState } from "./readerState.ts";
+import { normaliseReaderParams } from "../readerParams.ts";
 import "./readerDebug.ts";
 
 /**
@@ -49,14 +49,12 @@ async function initReader(): Promise<void> {
 /**
  * @returns {void}
  */
-function bootReader(): void {
-    void helpers.waitForDomReady().then(() => {
-        restoreLastRead();
-        void initReader();
-        activateImageNavigation(document);
-        media.bindEmailActions();
-    });
+let readerListenersInstalled = false;
 
+function installReaderListeners(): void {
+    if (readerListenersInstalled) return;
+    readerListenersInstalled = true;
+    media.bindEmailActions();
     document.addEventListener("click", (e: MouseEvent) => {
         const target = e.target as Element | null;
         if (!target) return;
@@ -178,7 +176,24 @@ export function forceBookmark(bookmarkId: string): void {
     localStorage.setItem(key, bookmarkId);
 }
 
-if (/\/reader(?:\.html)?(?:\/|$)/.test(window.location.pathname)) bootReader();
+export async function mountReader(): Promise<void> {
+    normaliseReaderParams();
+    initialiseReaderState();
+    restoreLastRead();
+    initialiseReaderState();
+    installReaderListeners();
+    await initReader();
+    restoreLastRead();
+}
+
+export function unmountReader(): void {
+    disconnectExisting();
+    stopWatchingBookmarks();
+    disposeReaderHelp();
+    window.readerRoot = null;
+    window.storyPickerRoot = null;
+    window.readerTopAnchor = null;
+}
 
 export { getChapters } from "./storyData.ts";
 

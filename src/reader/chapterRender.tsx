@@ -46,14 +46,17 @@ export async function loadCh(n: number): Promise<void> {
         window.readerRoot!.innerHTML = htmlContent;
         await media.replaceSVGs(window.readerRoot!);
 
+        const readerRoot = window.readerRoot;
         requestAnimationFrame(() => {
+            if (window.readerRoot !== readerRoot || !readerRoot?.isConnected) return;
             refreshPNum(document);
         });
 
         watchBookmarks(document);
 
         requestAnimationFrame(() => {
-            restoreBookmark(base, window.chapter);
+            if (window.readerRoot !== readerRoot || !readerRoot?.isConnected) return;
+            restoreBookmark(base, n);
             syncTopScrollMode(document);
             syncControlDock(document);
         });

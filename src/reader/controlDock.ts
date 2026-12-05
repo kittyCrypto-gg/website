@@ -105,7 +105,7 @@ export function syncTopScrollMode(
     );
 }
 
-function disconnectExisting(): void {
+export function disconnectExisting(): void {
     if (scrollFrame !== null) {
         cancelAnimationFrame(scrollFrame);
         scrollFrame = null;

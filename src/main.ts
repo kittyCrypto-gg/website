@@ -4,7 +4,7 @@ import { obtainSiteToggle } from "./main/staticToggle.ts";
 import { createMenu } from "./menu.tsx";
 import { createHeader } from "./header.ts";
 import { createFooter } from "./footer.ts";
-import { fetchUiData } from "./uiFetch.ts";
+import { fetchUiData, type MainJson } from "./uiFetch.ts";
 import { initEffectsControls } from "./effects.tsx";
 import * as helpers from "./helpers.ts";
 import { installMenuToggle } from "./menues.tsx";
@@ -293,87 +293,116 @@ async function initUi(): Promise<void> {
             });
         }
 
-        const isReaderRoute =
-            window.location.pathname === "/reader" ||
-            window.location.pathname.startsWith("/reader/");
-
-        if (!isReaderRoute) {
-            applyDarkModeParam();
-            return;
-        }
-
-        const {
-            setupReaderToggle,
-            initReaderModeTip,
-            readerModeFocus,
-            readerModeKeep,
-            showReadAloudMenu
-        } = await loadReaderRuntime();
-
-        const readerToggle = obtainSiteToggle("reader-toggle");
-        readerToggle.classList.add("theme-toggle-button");
-        readerToggle.style.bottom = "140px";
-
-        bindToggleVisuals(readerToggle, {
-            enable: {
-                emoji: data.readerModeToggle.enable,
-                iconPath: data.readerModeToggle.enableIconPath,
-                title: data.readerModeToggle.title || "Reader Mode"
-            },
-            disable: {
-                emoji: data.readerModeToggle.disable,
-                iconPath: data.readerModeToggle.disableIconPath,
-                title: data.readerModeToggle.title || "Reader Mode"
-            }
-        });
-
-        void showToggleVisual(readerToggle, "enable", FLOAT_TOGGLE_ICON_SPEC);
-        if (readerToggle.parentElement !== document.body) document.body.appendChild(readerToggle);
-        initReaderModeTip(readerToggle);
-
-        await setupReaderToggle({
-            focus: readerModeFocus,
-            keep: [
-                ...readerModeKeep,
-                "#theme-toggle",
-                "#reader-toggle",
-                "#read-aloud-toggle",
-                "#main-menu",
-                "#main-header",
-                "#main-footer"
-            ],
-            sheetPurge: [
-                "effects.css"
-            ]
-        });
-
-        const readAloudToggle = obtainSiteToggle("read-aloud-toggle");
-        readAloudToggle.classList.add("theme-toggle-button");
-        readAloudToggle.style.bottom = "200px";
-
-        bindToggleVisuals(readAloudToggle, {
-            enable: {
-                emoji: data.readAloudToggle.enable,
-                iconPath: data.readAloudToggle.enableIconPath ?? data.readAloudToggle.iconPath,
-                title: data.readAloudToggle.title || "Enable Read Aloud"
-            },
-            disable: {
-                emoji: data.readAloudToggle.disable,
-                iconPath: data.readAloudToggle.disableIconPath ?? data.readAloudToggle.iconPath,
-                title: data.readAloudToggle.title || "Disable Read Aloud"
-            }
-        });
-
-        void showToggleVisual(readAloudToggle, "enable", FLOAT_TOGGLE_ICON_SPEC);
-        if (readAloudToggle.parentElement !== document.body) document.body.appendChild(readAloudToggle);
-
-        readAloudToggle.addEventListener("click", showReadAloudMenu);
-
-        ensureFloatBtns();
         applyDarkModeParam();
     } catch (error: unknown) {
         console.error("Error loading JSON or updating DOM:", error);
     }
+}
+
+let disposeRoute: (() => Promise<void> | void) | null = null;
+
+async function beforeSoftRoute(): Promise<void> {
+    const dispose = disposeRoute;
+    disposeRoute = null;
+    await dispose?.();
+    const windows = await import("./window.ts");
+    windows.disposeRouteWindows();
+}
+
+async function mountReaderUi(data: MainJson): Promise<void> {
+    const {
+        setupReaderToggle,
+        initReaderModeTip,
+        readerModeFocus,
+        readerModeKeep,
+        showReadAloudMenu, mountReader, unmountReader, unmountReaderMode, stopReadAloud
+    } = await loadReaderRuntime();
+
+    disposeRoute = async () => {
+        await stopReadAloud();
+        unmountReaderMode();
+        unmountReader();
+        document.getElementById("reader-toggle")?.remove();
+        document.getElementById("read-aloud-toggle")?.remove();
+    };
+    await mountReader();
+
+    const readerToggle = obtainSiteToggle("reader-toggle");
+    readerToggle.classList.add("theme-toggle-button");
+    readerToggle.style.bottom = "140px";
+
+    bindToggleVisuals(readerToggle, {
+        enable: {
+            emoji: data.readerModeToggle.enable,
+            iconPath: data.readerModeToggle.enableIconPath,
+            title: data.readerModeToggle.title || "Reader Mode"
+        },
+        disable: {
+            emoji: data.readerModeToggle.disable,
+            iconPath: data.readerModeToggle.disableIconPath,
+            title: data.readerModeToggle.title || "Reader Mode"
+        }
+    });
+
+    void showToggleVisual(readerToggle, "enable", FLOAT_TOGGLE_ICON_SPEC);
+    if (readerToggle.parentElement !== document.body) document.body.appendChild(readerToggle);
+    initReaderModeTip(readerToggle);
+
+    const readAloudToggle = obtainSiteToggle("read-aloud-toggle");
+    if (readAloudToggle.parentElement !== document.body) document.body.appendChild(readAloudToggle);
+    await setupReaderToggle({
+        focus: readerModeFocus,
+        keep: [
+            ...readerModeKeep,
+            "#theme-toggle",
+            "#reader-toggle",
+            "#read-aloud-toggle",
+            "#main-menu",
+            "#main-header",
+            "#main-footer"
+        ],
+        sheetPurge: [
+            "effects.css"
+        ]
+    });
+
+    readAloudToggle.classList.add("theme-toggle-button");
+    readAloudToggle.style.bottom = "200px";
+
+    bindToggleVisuals(readAloudToggle, {
+        enable: {
+            emoji: data.readAloudToggle.enable,
+            iconPath: data.readAloudToggle.enableIconPath ?? data.readAloudToggle.iconPath,
+            title: data.readAloudToggle.title || "Enable Read Aloud"
+        },
+        disable: {
+            emoji: data.readAloudToggle.disable,
+            iconPath: data.readAloudToggle.disableIconPath ?? data.readAloudToggle.iconPath,
+            title: data.readAloudToggle.title || "Disable Read Aloud"
+        }
+    });
+
+    void showToggleVisual(readAloudToggle, "enable", FLOAT_TOGGLE_ICON_SPEC);
+    if (readAloudToggle.parentElement !== document.body) document.body.appendChild(readAloudToggle);
+
+    readAloudToggle.addEventListener("click", showReadAloudMenu);
+
+    ensureFloatBtns();
+}
+
+async function mountRoute(): Promise<void> {
+    if (document.getElementById("reader")) {
+        await mountReaderUi(await fetchUiData());
+        return;
+    }
+    if (!document.getElementById("chatroom")) return;
+    const [chat, message] = await Promise.all([import("./chat.ts"), import("./message.tsx")]);
+    const disposeChat = await chat.mountChat();
+    message.mountMessageActions();
+    disposeRoute = () => {
+        message.unmountMessageActions();
+        disposeChat();
+    };
 }
 
 /** Hydrate new page windows without touching the existing mikuOS window. */
@@ -381,9 +410,11 @@ async function onSoftRoute(): Promise<void> {
     startProgressivePageBoot();
     try {
         const data = await fetchUiData();
-        if (!data.windows) return;
         const windows = await import("./window.ts");
+        await Promise.all([createHeader(data, document), createFooter(data, document)]);
         await windows.instantiateWindows(data.windows);
+        initBadgeCopy();
+        await mountRoute();
     } catch (error: unknown) {
         console.error("Failed to hydrate navigated page windows:", error);
     }
@@ -400,9 +431,11 @@ const onReady = (): void => {
 
     void bootTerm();
     initBadgeCopy();
-    void initUi();
+    const ready = initUi().then(mountRoute).catch((error: unknown) => {
+        console.error("Failed to mount initial page:", error);
+    });
     startProgressivePageBoot();
-    installSoftNavigation(() => { void onSoftRoute(); });
+    installSoftNavigation(onSoftRoute, beforeSoftRoute, ready);
 };
 
 // Defer only while the HTML is still being parsed. ES modules typically run

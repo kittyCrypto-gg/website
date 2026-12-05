@@ -3,6 +3,19 @@ import { waitForDomPaint } from "../reactHelpers.tsx";
 import { WindowMaker } from "./WindowMaker.ts";
 import type { WindowApiOptions } from "./types.ts";
 
+const routeWindows = new Map<HTMLElement, WindowMaker>();
+
+/** Release route-owned windows without disposing the persistent terminal. */
+export function disposeRouteWindows(): void {
+    for (const [element, controller] of routeWindows) {
+        const id = element.dataset.windowId;
+        if (id === "terminal") continue;
+        controller.dispose();
+        routeWindows.delete(element);
+        document.getElementById("window-api-launcher-" + id)?.remove();
+    }
+}
+
 /**
  * @param {unknown} windowDefinitions Raw window definitions from configuration.
  * @returns {Promise<void>} Resolves after all eligible windows have been processed.
@@ -91,7 +104,9 @@ export async function instantiateWindows(windowDefinitions: unknown): Promise<vo
         }
 
         try {
-            new WindowMaker(options).makeWindow(element);
+            const controller = new WindowMaker(options);
+            controller.makeWindow(element);
+            routeWindows.set(element, controller);
         } catch (error: unknown) {
             console.warn("Window mounting failed, skipping:", selector, error);
         }

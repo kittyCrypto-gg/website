@@ -1,12 +1,22 @@
+import { navigateInternal } from "./routeRequest.ts";
 import * as helpers from "./helpers.ts";
 import { showToggleVisual } from "./toggleIcons.ts";
-import { readerIsFullyLoaded } from "./reader.tsx";
 import { getParams } from "./reader.tsx";
 import { injectBookmarksIntoHTML } from "./reader.tsx";
 import { READER_TOGGLE_ICON_SPEC, waitForReaderToggle } from "./readerMode/types.ts";
 import type { ReaderModeOptions } from "./readerMode/types.ts";
 import { ReaderToggleContent } from "./readerMode/content.ts";
 export type { ReaderModeOptions } from "./readerMode/types.ts";
+
+let activeToggle: ReaderToggle | null = null;
+
+export function unmountReaderMode(): void {
+    activeToggle?.restoreChangedStyles();
+    activeToggle?.restorePurgedSheets();
+    activeToggle?.removeVarOverrides();
+    activeToggle = null;
+    document.body.classList.remove("reader-mode");
+}
 
 export class ReaderToggle extends ReaderToggleContent {
 	/**
@@ -25,6 +35,7 @@ export class ReaderToggle extends ReaderToggleContent {
 		if (!(readerToggle instanceof HTMLButtonElement)) return false;
 
 		const instance = new ReaderToggle(readerToggle, options);
+		activeToggle = instance;
 		instance.syncButtonState();
 
 		if (!readerToggle.__readerListener) {
@@ -32,14 +43,9 @@ export class ReaderToggle extends ReaderToggleContent {
 			readerToggle.__readerListener = true;
 		}
 
-		if (window.location.search.includes("reader=true")) {
-			await readerIsFullyLoaded();
-
-			window.requestAnimationFrame(() => {
-				window.requestAnimationFrame(() => {
-					void instance.enableReaderMode();
-				});
-			});
+		if (new URLSearchParams(location.search).get("reader") === "true" &&
+			document.querySelector(".reader-bookmark")) {
+			await instance.enableReaderMode();
 		}
 
 		return true;
@@ -57,6 +63,7 @@ export class ReaderToggle extends ReaderToggleContent {
 		await this.ensureReadabilityLoaded();
 
 		const articleElem = document.querySelector<HTMLElement>("article#reader, main article, article");
+		if (activeToggle !== this) return;
 		if (!articleElem) {
 			alert("No article found for reader mode.");
 			return;
@@ -84,6 +91,7 @@ export class ReaderToggle extends ReaderToggleContent {
 			? await injectBookmarksIntoHTML(parsedDoc.body.innerHTML, storyPath, chapter)
 			: parsedDoc.body.innerHTML;
 
+		if (activeToggle !== this || !articleElem.isConnected) return;
 		articleElem.innerHTML = htmlContent;
 		this.restoreChapterImages(imgArray, articleElem);
 
@@ -115,8 +123,7 @@ export class ReaderToggle extends ReaderToggleContent {
 	async __hardSoftReload(): Promise<void> {
 		const url = new URL(window.location.href);
 		url.searchParams.delete("reader");
-		url.searchParams.set("_", Date.now().toString());
-		window.location.replace(url.toString());
+		navigateInternal(url, true);
 	}
 
 	/**

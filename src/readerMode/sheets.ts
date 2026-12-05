@@ -9,6 +9,22 @@ export abstract class ReaderToggleSheets {
 	options: ReaderModeOptions;
 	purgedSheets: PurgedSheetEntry[] = [];
 	overrideSheetEl: HTMLStyleElement | null = null;
+	private changedStyles = new Map<HTMLElement, string | null>();
+
+	rememberStyle(el: HTMLElement): void {
+		if (this.changedStyles.has(el)) return;
+		this.changedStyles.set(el, el.getAttribute("style"));
+	}
+
+	restoreChangedStyles(): void {
+		for (const [el, style] of this.changedStyles) {
+			if (style === null) el.removeAttribute("style");
+			if (style !== null) el.setAttribute("style", style);
+			delete el.dataset.readerModeHidden;
+			delete el.dataset.readerModeUnframed;
+		}
+		this.changedStyles.clear();
+	}
 
 	/**
 	 * @param {HTMLButtonElement} readerToggle - The toggle element used to enable/disable reader mode.
@@ -197,6 +213,7 @@ export abstract class ReaderToggleSheets {
 	hideElement(el: Element): void {
 		if (!(el instanceof HTMLElement)) return;
 
+		this.rememberStyle(el);
 		el.dataset.readerModeHidden = "true";
 		el.style.setProperty("display", "none", "important");
 	}

@@ -1,9 +1,11 @@
+import { ROUTE_REQUEST, type RouteRequest } from "../routeRequest.ts";
+
 /**
  * Keep the xterm DOM and live mikuOS process while navigating among the
  * site's regular static pages. Page HTML is still served normally to bots,
  * hard reloads and browsers without JavaScript.
  */
-const SOFT_PAGES = new Set(["index", "about", "blog", "resources", "guestbook"]);
+const SOFT_PAGES = new Set(["index", "about", "blog", "resources", "guestbook", "chat", "reader"]);
 
 function page(path: string): string | null {
     const normalised = path.replace(/^\/+|\/+$/g, "").replace(/\.html$/, "");
@@ -49,41 +51,64 @@ function positionLiveShell(
     shellSlot.replaceWith(placeholder);
 }
 
-export function installSoftNavigation(onRoute: () => void): void {
+export function installSoftNavigation(
+    onRoute: () => Promise<void>, beforeRoute: () => Promise<void>,
+    ready: Promise<void>
+): void {
     let navigating = false;
+    let pending: { url: URL; mode: "push" | "replace" | "pop" } | null = null;
 
-    const visit = async (url: URL, push: boolean): Promise<void> => {
-        if (navigating) return;
+    const visit = async (url: URL, mode: "push" | "replace" | "pop"): Promise<void> => {
+        if (navigating) { pending = { url, mode }; return; }
         navigating = true;
         try {
+            await ready;
             const response = await fetch(url.href, { credentials: "same-origin" });
             if (!response.ok) throw new Error("Page returned HTTP " + response.status);
             const incomingDocument = new DOMParser().parseFromString(
                 await response.text(), "text/html");
-            const current = document.querySelector<HTMLElement>(".frame-content");
-            const next = incomingDocument.querySelector<HTMLElement>(".frame-content");
+            const frame = document.querySelector<HTMLElement>(".frame");
+            const nextFrame = incomingDocument.querySelector<HTMLElement>(".frame");
+            const current = frame?.querySelector<HTMLElement>(".frame-content");
+            const next = nextFrame?.querySelector<HTMLElement>(".frame-content");
             const liveShell = document.querySelector<HTMLElement>("#shell-wrapper");
             const liveMenu = current?.querySelector<HTMLElement>("#main-menu");
-            if (!current || !next || !liveShell || !liveMenu) {
+            if (!frame || !nextFrame || !current || !next || !liveShell || !liveMenu) {
                 throw new Error("Destination lacks the shared website shell");
             }
-            const replacement = document.importNode(next, true);
+            const replacement = document.importNode(nextFrame, true);
+            const replacementContent = replacement.querySelector<HTMLElement>(".frame-content");
             const shellSlot = replacement.querySelector("#shell-wrapper");
             const menuSlot = replacement.querySelector("#main-menu");
-            if (!shellSlot || !menuSlot) throw new Error("Missing destination terminal slot");
+            if (!shellSlot || !menuSlot || !replacementContent) throw new Error("Missing destination terminal slot");
+            await beforeRoute();
             positionLiveShell(current, shellSlot, liveShell);
             menuSlot.replaceWith(liveMenu);
-            current.className = replacement.className;
-            current.replaceChildren(...Array.from(replacement.childNodes));
+            replacement.querySelector("#window-api-launcher-terminal")?.remove();
+            current.className = replacementContent.className;
+            current.replaceChildren(...Array.from(replacementContent.childNodes));
+            // Chat also has an outer-frame class and a differently placed footer.
+            for (const child of Array.from(frame.childNodes)) {
+                if (child !== current) child.remove();
+            }
+            frame.className = replacement.className;
+            for (const child of Array.from(replacement.childNodes)) {
+                if (child === replacementContent) continue;
+                frame.appendChild(child);
+            }
             document.title = incomingDocument.title;
-            if (push) history.pushState({ kcSoft: true }, "", url);
+            if (mode === "push") history.pushState({ kcSoft: true }, "", url);
+            if (mode === "replace") history.replaceState({ kcSoft: true }, "", url);
             window.scrollTo(0, 0);
-            onRoute();
+            await onRoute();
         } catch (error) {
-            console.warn("[mikuOS navigation] Falling back to document navigation", error);
-            location.assign(url.href);
+            // A failed content request must not destroy the running OS.
+            console.error("[mikuOS navigation] Unable to load route", error);
         } finally {
             navigating = false;
+            const queued = pending;
+            pending = null;
+            if (queued) void visit(queued.url, queued.mode);
         }
     };
 
@@ -95,11 +120,18 @@ export function installSoftNavigation(onRoute: () => void): void {
         const url = destination(anchor, event);
         if (!url) return;
         event.preventDefault();
-        void visit(url, true);
+        void visit(url, "push");
+    });
+
+    document.addEventListener(ROUTE_REQUEST, (event: Event) => {
+        const { url, replace } = (event as CustomEvent<RouteRequest>).detail;
+        if (url.origin !== location.origin || !page(url.pathname) || !page(location.pathname)) return;
+        event.preventDefault();
+        void visit(url, replace ? "replace" : "push");
     });
 
     window.addEventListener("popstate", () => {
         if (!page(location.pathname)) return;
-        void visit(new URL(location.href), false);
+        void visit(new URL(location.href), "pop");
     });
 }

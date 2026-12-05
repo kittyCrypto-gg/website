@@ -174,3 +174,13 @@ export function initReaderModeTip(
 
     readerModeTipObserver.observe(button);
 }
+
+export function disposeReaderHelp(): void {
+    languageTipObserver?.disconnect();
+    languageTipObserver = null;
+    readerModeTipObserver?.disconnect();
+    readerModeTipObserver = null;
+    infoModal.close();
+    languageTipModal.close();
+    readerModeTipModal.close();
+}

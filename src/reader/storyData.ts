@@ -1,3 +1,4 @@
+import { navigateInternal } from "../routeRequest.ts";
 import * as config from "../config.ts";
 import * as helpers from "../helpers.ts";
 import type { ChaptersIndexResult, StoriesIndex } from "./types.ts";
@@ -72,7 +73,7 @@ export async function discoverChs(storyName: string | null = null): Promise<numb
  */
 export function jumpTo(n: number): void {
     const curStoryPath =
-        decodeURIComponent(window.storyPath as unknown as string) ||
+        window.storyPath ||
         localStorage.getItem("currentStoryPath");
 
     if (!curStoryPath) {
@@ -82,6 +83,8 @@ export function jumpTo(n: number): void {
 
     localStorage.setItem("currentStoryPath", curStoryPath);
 
-    const encodedPath = encodeURIComponent(curStoryPath);
-    window.location.search = `?story=${encodedPath}&chapter=${n}`;
+    const url = new URL(location.href);
+    url.searchParams.set("story", curStoryPath);
+    url.searchParams.set("chapter", String(n));
+    navigateInternal(url);
 }

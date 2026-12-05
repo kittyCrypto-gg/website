@@ -51,7 +51,18 @@ export async function injectBookmarksIntoHTML(
     );
 }
 
+let bookmarkObserver: IntersectionObserver | null = null;
+let bookmarkTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function stopWatchingBookmarks(): void {
+    bookmarkObserver?.disconnect();
+    bookmarkObserver = null;
+    if (bookmarkTimer !== null) clearTimeout(bookmarkTimer);
+    bookmarkTimer = null;
+}
+
 export function watchBookmarks(root: Document = document): void {
+    stopWatchingBookmarks();
     const bookmarks = Array.from(
         root.querySelectorAll<HTMLElement>(".reader-bookmark")
     );
@@ -90,7 +101,9 @@ export function watchBookmarks(root: Document = document): void {
         { threshold: 0.6 }
     );
 
-    setTimeout(() => {
+    bookmarkObserver = observer;
+    bookmarkTimer = setTimeout(() => {
+        bookmarkTimer = null;
         for (const bookmark of bookmarks) observer.observe(bookmark);
     }, 1000);
 }
@@ -152,9 +165,10 @@ export function restoreLastRead(): void {
         if (typeof storyValue !== "string") return;
         if (chapterValue === null) return;
 
-        window.location.search =
-            `?story=${encodeURIComponent(storyValue)}` +
-            `&chapter=${String(chapterValue)}`;
+        const url = new URL(location.href);
+        url.searchParams.set("story", storyValue);
+        url.searchParams.set("chapter", String(chapterValue));
+        history.replaceState(history.state, "", url);
     } catch (error) {
         console.warn("Failed to parse lastStoryRead:", error);
     }

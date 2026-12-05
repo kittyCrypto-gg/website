@@ -17,6 +17,10 @@ function buildCanonicalReaderPath(currentUrl: URL): string {
         canonicalParams.append("chapter", chapter)
     }
 
+    for (const [key, value] of currentUrl.searchParams) {
+        if (key === "story" || key === "chapter") continue
+        canonicalParams.append(key, value)
+    }
     const query = canonicalParams.toString()
     const hash = currentUrl.hash
 
@@ -32,7 +36,7 @@ function buildCanonicalReaderPath(currentUrl: URL): string {
  *
  * @returns {void}
  */
-function normaliseReaderParams(): void {
+export function normaliseReaderParams(): void {
     if (typeof window === "undefined") {
         return
     }
@@ -50,7 +54,6 @@ function normaliseReaderParams(): void {
         return
     }
 
-    window.history.replaceState(null, "", canonicalPath)
+    window.history.replaceState(window.history.state, "", canonicalPath)
 }
 
-normaliseReaderParams()

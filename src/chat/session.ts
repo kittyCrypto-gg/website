@@ -13,6 +13,9 @@ export function createChatSession(onMessages: (messages: readonly ChatMessage[])
     let sessTok: string | null = null;
     let evtSrc: EventSource | null = null;
     let isReconn = false;
+    let stopped = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const abort = new AbortController();
 
     const discGuard = createDisconnectionGuard({
         gracePeriodMS: 4000,
@@ -36,7 +39,7 @@ export function createChatSession(onMessages: (messages: readonly ChatMessage[])
      * @returns {Promise<void>}
      */
     async function reconn(retryMS: number = 3000): Promise<void> {
-        if (isReconn) return;
+        if (stopped || isReconn) return;
         isReconn = true;
 
         /**
@@ -45,7 +48,9 @@ export function createChatSession(onMessages: (messages: readonly ChatMessage[])
          */
         const retry = (): void => {
             isReconn = false;
-            setTimeout(() => {
+            if (stopped) return;
+            retryTimer = setTimeout(() => {
+                retryTimer = null;
                 void reconn(retryMS);
             }, retryMS);
         };
@@ -61,10 +66,12 @@ export function createChatSession(onMessages: (messages: readonly ChatMessage[])
         try {
             const response = await guardedFetch(REREG_URL, {
                 method: "POST",
+                signal: abort.signal,
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ sessionToken: token })
             });
 
+            if (stopped) return;
             console.log("🔁 reregister status:", response.status);
 
             if (response.status === 200) {
@@ -91,12 +98,13 @@ export function createChatSession(onMessages: (messages: readonly ChatMessage[])
      */
     async function fetchTok(): Promise<void> {
         try {
-            const response = await fetch(TOKEN_URL);
+            const response = await fetch(TOKEN_URL, { signal: abort.signal });
             if (!response.ok) throw new Error(`Failed to fetch session token: ${response.status}`);
 
             const data: unknown = await (response.json() as Promise<unknown>);
             helpers.assertSessionTokenResponse(data);
 
+            if (stopped) return;
             sessTok = data.sessionToken;
             window.sessionToken = sessTok;
             console.log("🔑 Session Token received:", sessTok);
@@ -126,7 +134,7 @@ export function createChatSession(onMessages: (messages: readonly ChatMessage[])
      * @returns {void}
      */
     function connectStream(): void {
-        if (!sessTok) return;
+        if (stopped || !sessTok) return;
 
         if (evtSrc) {
             console.log("⚠️ SSE connection already exists, closing old connection...");
@@ -150,6 +158,7 @@ export function createChatSession(onMessages: (messages: readonly ChatMessage[])
          * @returns {void}
          */
         const onMsg = (event: MessageEvent<string>): void => {
+            if (stopped) return;
             try {
                 const messagesUnknown: unknown = JSON.parse(event.data) as unknown;
                 console.log("📩 Raw SSE Data:", messagesUnknown);
@@ -178,6 +187,15 @@ export function createChatSession(onMessages: (messages: readonly ChatMessage[])
 
     return {
         start: (): void => { void fetchTok(); },
+        stop: (): void => {
+            stopped = true;
+            abort.abort();
+            closeSrc();
+            if (retryTimer !== null) clearTimeout(retryTimer);
+            retryTimer = null;
+            if (window.sessionToken === sessTok) delete window.sessionToken;
+            sessTok = null;
+        },
         getSessionToken: (): string | null => sessTok
     };
 }

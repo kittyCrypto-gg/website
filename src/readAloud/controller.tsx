@@ -368,3 +368,15 @@ const RAM = new ReadAloudModule();
 
 export const showMenu = RAM.getMenuHndlr();
 export const reload = RAM.getReloadHndlr();
+
+/** Release playback and DOM references before replacing the reader route. */
+export async function stopReadAloud(): Promise<void> {
+    await RAM.__stopAllPlayback(true);
+    RAM.__menuResizeObserver?.disconnect();
+    RAM.__menuResizeObserver = null;
+    for (const modal of RAM.__customModalsById.values()) modal.close();
+    window.readAloudState.pressed = false;
+    window.readAloudState.paragraphs = [];
+    window.readAloudState.currentPIdx = 0;
+    window.readAloudState.currentPid = null;
+}

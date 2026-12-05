@@ -1,1 +1,1 @@
-export { reload, showMenu } from "./controller.tsx";
+export { reload, showMenu, stopReadAloud } from "./controller.tsx";

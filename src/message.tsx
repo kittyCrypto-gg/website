@@ -19,7 +19,7 @@ declare global {
 window.CHAT_SERVER = `${config.chatURL}`;
 window.MAIN_SERVER = `${config.BACKEND_URL}`;
 window.GET_IP_HASH_URL = window.GET_IP_HASH_URL || `${window.MAIN_SERVER}/get-ip/sha256`;
-window.nicknameInput = window.nicknameInput || document.getElementById("nickname");
+
 
 const chatServer = window.CHAT_SERVER;
 const getIpHashUrl = window.GET_IP_HASH_URL;
@@ -289,14 +289,24 @@ function enhance(): void {
  *
  * @returns resolves when setup is done
  */
-async function init(): Promise<void> {
-    await fetchHash();
+let messageActionsMounted = false;
+
+export function mountMessageActions(): void {
+    if (messageActionsMounted) return;
+    messageActionsMounted = true;
+    window.nicknameInput = document.getElementById("nickname");
     document.addEventListener("chatUpdated", enhance);
+    void fetchHash().then(() => {
+        if (messageActionsMounted) enhance();
+    });
 }
 
-void init().then(() => {
-    console.log("🚀 Chat enhancements initialised.");
-});
+export function unmountMessageActions(): void {
+    messageActionsMounted = false;
+    document.removeEventListener("chatUpdated", enhance);
+    mod.close();
+    window.nicknameInput = null;
+}
 
 /**
  * opens the edit modal and fills it from the clicked message.
